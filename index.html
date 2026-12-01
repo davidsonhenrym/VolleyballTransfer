@@ -355,7 +355,7 @@
             return [...exactMatches, ...unmatchedNameLines];
         }
 
-        const CSV_HEADERS = ["#", "Player Name", "Pos", "Roster Seasons Found", "Previous Team", "Leaving From", "Conference", "Season", "Sets", "Matches", "Assists", "Kills", "Hit %", "Aces", "Digs", "Total Blks", "PTS", "Atk Err", "Atk", "Serv Err", "Solo Blk", "Blk Ast", "Blk Err", "BH Err", "Hometown", "High School"];
+        const CSV_HEADERS = ["#", "Player Name", "Pos", "Roster Seasons Found", "Previous Team", "Leaving From", "Conference", "Season", "Matches", "Sets", "Kills", "Atk Err", "Atk", "Hit %", "Assists", "Aces", "Serv Err", "Digs", "Total Blk", "Solo Blk", "Blk Ast", "Blk Err", "BH Err", "PTS", "Hometown", "High School"];
         let resultsData = [];
 
         const input = document.getElementById("playerInput");
@@ -503,11 +503,10 @@
         function exportRow(player) {
             return [
                 player.index, player.name, player.pos, player.yearsPlayed, player.prevTeam,
-                player.newTeam, player.conference, player.season,
-                player.sets, player.matches, player.assists, player.kills, player.hitPct,
-                player.aces, player.digs, player.totalBlk, player.pts,
-                player.atkErr, player.attacks, player.servErr, player.soloBlk,
-                player.blkAst, player.blkErr, player.bhErr, player.hometown, player.highSchool
+                player.newTeam, player.conference, player.season, player.matches, player.sets,
+                player.kills, player.atkErr, player.attacks, player.hitPct, player.assists,
+                player.aces, player.servErr, player.digs, player.totalBlk, player.soloBlk,
+                player.blkAst, player.blkErr, player.bhErr, player.pts, player.hometown, player.highSchool
             ];
         }
 
