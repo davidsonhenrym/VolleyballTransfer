@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 import unicodedata
 from datetime import date, datetime, timezone
 from io import StringIO
@@ -17,7 +18,7 @@ STATS_URL = ("https://evollve.net/stats/ncaa/women/indoor/volleyball/dig_in/play
 ROSTER_BASE = "https://raw.githubusercontent.com/Sports-Roster-Data/womens-volleyball/main/data/"
 HEADERS = {"User-Agent": "Toledo Volleyball data job (contact: you@example.com)"}
 OUT_DIR = "data"
-MIN_EXPECTED_ROWS = 1000   # if the stats page comes back broken, keep yesterday's file
+MIN_EXPECTED_ROWS = 3000   # a full D-I season is ~5,800 players; fewer means the pull broke, keep the old file
 
 ABBR = {"st": "state", "wash": "washington", "ariz": "arizona", "colo": "colorado", "fla": "florida",
         "ga": "georgia", "ky": "kentucky", "ill": "illinois", "mich": "michigan", "miss": "mississippi",
@@ -46,12 +47,51 @@ def team_match(a, b):
     return len(A & B) / min(len(A), len(B)) if A and B else 0.0
 
 
-def get_stats(stats_to_show="totals", min_season=SEASON, max_season=SEASON):
+ROW_CAP_TEXT = "results had at least 1000 rows"   # the stats site refuses queries over 1000 rows
+
+
+def fetch_stats_page(stats_to_show, min_season, max_season, conference=None):
     url = STATS_URL.format(stats_to_show=stats_to_show,
                            min_season=min_season, max_season=max_season)
-    r = requests.get(url, headers=HEADERS, timeout=180)
+    params = {"conference_choices": conference} if conference else None
+    for wait in (60, 180, 600, None):   # back off if the site throttles us
+        r = requests.get(url, params=params, headers=HEADERS, timeout=180)
+        if r.status_code not in (403, 429) or wait is None:
+            break
+        print(f"Stats site returned {r.status_code}; waiting {wait}s")
+        time.sleep(wait)
     r.raise_for_status()
-    return pd.read_html(StringIO(r.text))[0]
+    return r.text
+
+
+def conference_choices(page_html):
+    select = re.search(r'name="conference_choices"[^>]*>(.*?)</select>', page_html, re.S)
+    if not select:
+        raise SystemExit("Could not find the conference list on the stats page -- did the site change?")
+    return [c for c in re.findall(r'value="([^"]*)"', select.group(1)) if c and c != "-"]
+
+
+def get_stats(stats_to_show="totals", min_season=SEASON, max_season=SEASON):
+    # The site caps every query at 1000 rows (since late Nov 2026). When the full query
+    # hits the cap, pull one conference at a time and stack them.
+    page = fetch_stats_page(stats_to_show, min_season, max_season)
+    if ROW_CAP_TEXT not in page:
+        return pd.read_html(StringIO(page))[0]
+    frames = []
+    for conference in conference_choices(page):
+        conf_page = fetch_stats_page(stats_to_show, min_season, max_season, conference)
+        if ROW_CAP_TEXT in conf_page:
+            raise SystemExit(f"{conference} alone hit the 1000-row cap; split the query further.")
+        try:
+            table = pd.read_html(StringIO(conf_page))[0]
+        except ValueError:   # no table at all
+            table = None
+        if table is not None and "Player" in table.columns:   # else "no players meet that criteria"
+            frames.append(table)
+        time.sleep(3)
+    stats = pd.concat(frames, ignore_index=True).drop_duplicates(["Season", "Player", "Team"])
+    print(f"{stats_to_show}: {len(stats)} players from {len(frames)} conferences")
+    return stats.reset_index(drop=True)
 
 
 def add_sets(stats):
